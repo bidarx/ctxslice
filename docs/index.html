@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ctxslice — Zero-Dependency AI Context Packer</title>
+<meta name="description" content="Pack repositories into token-budgeted, secret-redacted Markdown or XML bundles for LLMs with presets, git-tracked mode, and optional dark-mode Tkinter GUI.">
+<style>
+  :root { color-scheme: dark; --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 40px 20px 64px; }
+  .hero { text-align: center; padding: 24px 0 36px; }
+  .hero h1 { font-size: 2.4rem; margin: 12px 0 8px; }
+  .hero p { color: var(--muted); max-width: 680px; margin: 0 auto 24px; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; border: 1px solid var(--border); color: var(--text); background: var(--card); }
+  .btn.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+  .demo { margin: 28px 0; text-align: center; }
+  .demo img { max-width: 100%; border-radius: 10px; border: 1px solid var(--border); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 28px 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+  .card h3 { margin: 0 0 8px; color: var(--accent); }
+  pre { background: #090d12; border: 1px solid var(--border); border-radius: 8px; padding: 14px; overflow-x: auto; }
+  footer { margin-top: 48px; text-align: center; color: var(--muted); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>ctxslice</h1>
+    <p>Zero-dependency AI context packer with presets, git-tracked mode, estimated token budgeting, automatic secret redaction, and optional dark-mode Tkinter GUI.</p>
+    <div class="btns">
+      <a class="btn primary" href="https://github.com/bidarx/ctxslice">View on GitHub</a>
+      <a class="btn" href="https://github.com/bidarx/ctxslice/releases/latest">Download v0.2.0</a>
+    </div>
+  </div>
+  <div class="demo"><img src="demo.gif" alt="ctxslice terminal demo"></div>
+  <div class="grid">
+    <div class="card"><h3>Smart Presets &amp; Git Mode</h3><p>Use <code>--preset minimal|review|full|python|web</code> and <code>--git-tracked</code> to pack only clean source files.</p></div>
+    <div class="card"><h3>Secret Redaction On by Default</h3><p>Automatically scrubs API keys and private key blocks before copying to clipboard or exporting Markdown/XML.</p></div>
+    <div class="card"><h3>Optional Dark-Mode GUI</h3><p>Run <code>ctxslice --gui</code> for interactive file checkboxes, live approximate token totals, preview, copy, and export.</p></div>
+  </div>
+  <h2>Quick Start</h2>
+  <pre><code>ctxslice . --preset review --git-tracked --copy
+ctxslice . --tree-only
+ctxslice . --gui</code></pre>
+  <footer>MIT Licensed &middot; Built by <a style="color:var(--accent)" href="https://github.com/bidarx">bidarx</a></footer>
+</div>
+</body>
+</html>

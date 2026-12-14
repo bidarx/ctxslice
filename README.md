@@ -10,6 +10,12 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Dependencies: None](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#installation)
 
+<p align="center">
+  <img src="assets/demo.gif" alt="ctxslice terminal demo" width="760">
+</p>
+
+**Product Site:** https://bidarx.github.io/ctxslice/
+
 **ctxslice** packages a local repository into a clean Markdown or XML context bundle for LLMs using only the Python 3.10+ standard library.
 
 > **Note on Token Estimates:** Token counts shown by `ctxslice` are fast heuristic approximations (not exact model-specific BPE counts) designed to keep bundles within approximate context budgets without heavy tokenizer dependencies.
