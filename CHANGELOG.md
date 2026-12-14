@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.0] - 2026-12-14
+### Added
+- Built-in context presets (`--preset minimal|review|full|python|web`).
+- `--git-tracked` mode using `git ls-files` to pack only repository-tracked files.
+- `--tree-only` directory tree export mode.
+- `--max-file-kb` large-file guard with explicit skipped-file reporting.
+- Optional lightweight dark-mode Tkinter GUI (`ctxslice --gui`) with live file selection, preview, copy, and export.
+- Explicit heuristic token-estimation disclaimers in all output formats.
+- Project logo (`assets/logo.svg`) and package-build CI job.
+
 ## [0.1.0] - 2026-12-14
 ### Added
-- Initial release of `ctxslice` with `.gitignore` support, binary filtering, hybrid token estimation, `--max-tokens` budgeting, built-in secret redaction, Markdown/XML/JSON output, `--stats` mode, and clipboard copy (`--copy`).
+- Initial release with `.gitignore` support, binary filtering, token budgeting, secret redaction, Markdown/XML/JSON output, `--stats`, and `--copy`.

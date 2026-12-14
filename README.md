@@ -1,64 +1,54 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="ctxslice logo" width="96" height="96">
+</p>
+
 # ctxslice
 
-> Zero-dependency AI context packer with `.gitignore` awareness, strict token budgeting, and automatic secret redaction.
+> Zero-dependency AI context packer with presets, git-tracked mode, estimated token budgeting, automatic secret redaction, and optional dark-mode Tkinter GUI.
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Dependencies: None](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#installation)
 
-**ctxslice** packages a local repository or directory into a clean, LLM-ready **Markdown** or **XML** bundle without pulling in Node.js, Rust, or third-party packages. It automatically respects `.gitignore`, skips binaries and lockfiles, scrubs leaked API keys before they ever reach a prompt, and enforces an optional `--max-tokens` budget.
+**ctxslice** packages a local repository into a clean Markdown or XML context bundle for LLMs using only the Python 3.10+ standard library.
+
+> **Note on Token Estimates:** Token counts shown by `ctxslice` are fast heuristic approximations (not exact model-specific BPE counts) designed to keep bundles within approximate context budgets without heavy tokenizer dependencies.
 
 ## Features
 
-- **Zero Dependencies**: Pure Python 3.10+ standard library.
-- **Automatic Secret Redaction** (on by default): Replaces OpenAI, Anthropic, GitHub, AWS, Google, Slack, Stripe, Bearer tokens, and private key blocks with `[REDACTED:<TYPE>]`.
-- **Token Budgeting (`--max-tokens`)**: Keeps bundles inside your target context window and lists any skipped files clearly.
-- **`.gitignore` & Binary Aware**: Skips `.git`, `node_modules`, lockfiles, build artifacts, and binary files automatically.
-- **Flexible Outputs**: `markdown`, `xml`, `json` metadata, `--stats` breakdown, `-o` file export, or `--copy` directly to your OS clipboard.
+- **Context Presets (`--preset`)**: `minimal` (~8k est. tokens), `review` (~24k), `full` (~64k), `python`, and `web`.
+- **Git-Tracked Mode (`--git-tracked`)**: Pack only files tracked by Git (`git ls-files`).
+- **Automatic Secret Redaction** (on by default): Scrubs common API keys, tokens, and private key blocks before copying or exporting.
+- **Large File Guard (`--max-file-kb`)**: Skips oversized files cleanly and reports them in the summary.
+- **Directory Tree Export (`--tree-only`)** and **Clipboard Copy (`--copy`)**.
+- **Optional Lightweight Dark-Mode GUI (`ctxslice --gui`)**: Built with stdlib Tkinter—live file checklist, bundle preview, copy, and export without affecting headless CLI usage.
 
-## Installation
+## Quick Start
 
 ```bash
 pip install .
+ctxslice . --preset review --git-tracked --copy
+ctxslice . --tree-only
+ctxslice . --format xml -o context.xml
+ctxslice . --gui
 ```
 
-Or run directly without installing:
+## Comparison With Related Tools
 
-```bash
-PYTHONPATH=src python -m ctxslice --help
-```
+| Capability | `ctxslice` | `repomix` | `code2prompt` |
+|---|---|---|---|
+| Runtime | Python 3.10+ stdlib (zero deps) | Node.js | Rust binary |
+| Built-in secret redaction | Yes (default on) | Optional plugin/check | No |
+| Token counting | Heuristic estimate | Exact tiktoken | Exact tiktoken |
+| Optional local GUI | Yes (stdlib Tkinter) | Web UI | No |
 
-## Usage Examples
+## FAQ & Known Limitations
+- **Why are token counts approximate?** `ctxslice` intentionally avoids downloading tokenizer binaries or third-party packages so it stays zero-dependency and instant offline.
+- **Does `--gui` work on headless Linux servers?** No; Tkinter requires a display server. The CLI works everywhere without Tkinter.
 
-### Inspect per-file token usage
-```bash
-ctxslice . --stats
-```
-
-### Pack a project under a 16,000-token budget and copy to clipboard
-```bash
-ctxslice . --max-tokens 16000 --copy
-```
-
-### Export XML bundle for only Python files
-```bash
-ctxslice src --include "*.py" --format xml -o context.xml
-```
-
-### Example `--stats` Output
-```text
-ctxslice v0.1.0 — 4 file(s), ~1,240 tokens
-      512 tok    148 lines  src/ctxslice/packer.py
-      310 tok     98 lines  src/ctxslice/cli.py
-      245 tok     79 lines  src/ctxslice/ignore.py
-      173 tok     44 lines  src/ctxslice/redact.py
-```
-
-## Development & Testing
-
-```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
-```
+## Roadmap
+- Custom `.ctxslice.json` per-project preset definitions.
+- Optional diff-only context packing (`--git-diff`).
 
 ## License
 

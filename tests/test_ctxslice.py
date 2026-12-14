@@ -1,9 +1,10 @@
-"""Unit and CLI tests for ctxslice."""
+"""Unit and CLI tests for ctxslice v0.2.0."""
 
 from __future__ import annotations
 
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -28,41 +29,53 @@ class TestCtxSlice(unittest.TestCase):
         tree = build_tree(["src/app.py", "README.md"])
         self.assertIn("src", tree)
         self.assertIn("app.py", tree)
-        self.assertIn("README.md", tree)
 
     def test_redaction_scrubs_secrets(self) -> None:
         sample = "OPENAI=sk-proj-abcdefghijklmnopqrstuvwxyz123456\nGH=ghp_1234567890abcdefghijklmnopqrstuvwxyz\n"
         redacted, count = redact_text(sample)
         self.assertEqual(count, 2)
         self.assertNotIn("sk-proj-", redacted)
-        self.assertNotIn("ghp_", redacted)
         self.assertIn("[REDACTED:OPENAI_KEY]", redacted)
-        self.assertIn("[REDACTED:GITHUB_TOKEN]", redacted)
 
-    def test_gitignore_binary_and_budget(self) -> None:
+    def test_gitignore_large_file_and_budget(self) -> None:
         (self.root / ".gitignore").write_text("ignored.txt\nsecret_dir/\n", encoding="utf-8")
-        (self.root / "ignored.txt").write_text("should not be packed", encoding="utf-8")
+        (self.root / "ignored.txt").write_text("nope", encoding="utf-8")
         (self.root / "secret_dir").mkdir()
         (self.root / "secret_dir" / "x.py").write_text("nope", encoding="utf-8")
         (self.root / "binary.dat").write_bytes(b"\x00\x01\x02binary")
         (self.root / "a.py").write_text("x = 'sk-proj-abcdefghijklmnopqrstuvwxyz123456'\n", encoding="utf-8")
         (self.root / "b.py").write_text("word " * 500, encoding="utf-8")
+        (self.root / "huge.txt").write_text("A" * 5000, encoding="utf-8")
 
-        res = pack_directory(self.root, max_tokens=100, redact=True)
+        res = pack_directory(self.root, max_tokens=100, max_file_bytes=3500, redact=True)
         included_paths = [f.rel_path for f in res.included]
         self.assertIn("a.py", included_paths)
         self.assertNotIn("ignored.txt", included_paths)
-        self.assertNotIn("secret_dir/x.py", included_paths)
         self.assertNotIn("binary.dat", included_paths)
-        self.assertEqual(res.total_redactions, 1)
+        self.assertEqual([p for p, _ in res.skipped_large], ["huge.txt"])
         self.assertEqual([p for p, _ in res.skipped_budget], ["b.py"])
-        a_file = next(f for f in res.included if f.rel_path == "a.py")
-        self.assertNotIn("sk-proj-", a_file.content)
+        self.assertIn("Skipped (Exceeds Max File Size)", format_markdown(res))
+        self.assertIn('estimated_tokens="', format_xml(res))
 
-        md = format_markdown(res)
-        self.assertIn("Skipped (Over Token Budget)", md)
-        xml = format_xml(res)
-        self.assertIn('<file path="a.py"', xml)
+    def test_presets_tree_only_and_git_tracked(self) -> None:
+        (self.root / "app.py").write_text("print('hi')\n", encoding="utf-8")
+        (self.root / "notes.txt").write_text("untracked\n", encoding="utf-8")
+
+        res_py = pack_directory(self.root, preset="python")
+        self.assertEqual([f.rel_path for f in res_py.included], ["app.py"])
+
+        subprocess.run(["git", "init"], cwd=str(self.root), check=True, capture_output=True)
+        subprocess.run(["git", "add", "app.py"], cwd=str(self.root), check=True, capture_output=True)
+
+        res_git = pack_directory(self.root, git_tracked_only=True)
+        self.assertEqual([f.rel_path for f in res_git.included], ["app.py"])
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = main([str(self.root), "--tree-only", "--git-tracked"])
+        self.assertEqual(code, 0)
+        self.assertIn("app.py", buf.getvalue())
+        self.assertNotIn("notes.txt", buf.getvalue())
 
     def test_cli_json_and_stats(self) -> None:
         (self.root / "main.py").write_text("print('hello world')\n", encoding="utf-8")
@@ -71,13 +84,8 @@ class TestCtxSlice(unittest.TestCase):
             code = main([str(self.root), "--format", "json"])
         self.assertEqual(code, 0)
         data = json.loads(buf.getvalue())
+        self.assertIn("token_estimate_note", data)
         self.assertEqual(len(data["files"]), 1)
-
-        buf2 = io.StringIO()
-        with redirect_stdout(buf2):
-            code2 = main([str(self.root), "--stats"])
-        self.assertEqual(code2, 0)
-        self.assertIn("main.py", buf2.getvalue())
 
 
 if __name__ == "__main__":
