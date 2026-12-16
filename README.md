@@ -48,6 +48,12 @@ ctxslice . --gui
 | Token counting | Heuristic estimate | Exact tiktoken | Exact tiktoken |
 | Optional local GUI | Yes (stdlib Tkinter) | Web UI | No |
 
+## Before sharing a context bundle
+
+- Use `--git-tracked` to narrow the input to tracked files; tracked files can still contain confidential information.
+- Review the exported bundle before sending it to an external model, especially proprietary source code, internal URLs, and credentials not covered by automatic redaction.
+- Start with the `minimal` preset when only a small portion of the repository is needed.
+
 ## FAQ & Known Limitations
 - **Why are token counts approximate?** `ctxslice` intentionally avoids downloading tokenizer binaries or third-party packages so it stays zero-dependency and instant offline.
 - **Does `--gui` work on headless Linux servers?** No; Tkinter requires a display server. The CLI works everywhere without Tkinter.
