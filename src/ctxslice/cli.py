@@ -79,7 +79,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.tree_only:
         tree_text = build_tree([f.rel_path for f in result.included])
         if args.output:
-            Path(args.output).write_text(tree_text + "\n", encoding="utf-8")
+            try:
+                Path(args.output).write_text(tree_text + "\n", encoding="utf-8")
+            except OSError as exc:
+                print(f"Error writing {args.output}: {exc}", file=sys.stderr)
+                return 2
         else:
             print(tree_text)
         if args.copy:
@@ -127,7 +131,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         rendered = format_markdown(result)
 
     if args.output:
-        Path(args.output).write_text(rendered, encoding="utf-8")
+        try:
+            Path(args.output).write_text(rendered, encoding="utf-8")
+        except OSError as exc:
+            print(f"Error writing {args.output}: {exc}", file=sys.stderr)
+            return 2
         print(
             f"Wrote {args.output} ({len(result.included)} files, ~{result.total_tokens:,} est. tokens, "
             f"{result.total_redactions} redactions)"

@@ -87,6 +87,31 @@ class TestCtxSlice(unittest.TestCase):
         self.assertIn("token_estimate_note", data)
         self.assertEqual(len(data["files"]), 1)
 
+    def test_gitignore_negation_anchoring_fence_escaping_and_validation(self) -> None:
+        (self.root / ".gitignore").write_text("*.log\n!important.log\n/root_only.txt\n", encoding="utf-8")
+        (self.root / "debug.log").write_text("drop", encoding="utf-8")
+        (self.root / "important.log").write_text("keep me", encoding="utf-8")
+        (self.root / "root_only.txt").write_text("ignore at root", encoding="utf-8")
+        sub = self.root / "nested"
+        sub.mkdir()
+        (sub / "root_only.txt").write_text("keep nested", encoding="utf-8")
+        (self.root / "doc.md").write_text("Example:\n```python\nprint(1)\n```\n", encoding="utf-8")
+
+        res = pack_directory(self.root)
+        paths = [f.rel_path for f in res.included]
+        self.assertIn("important.log", paths)
+        self.assertNotIn("debug.log", paths)
+        self.assertNotIn("root_only.txt", paths)
+        self.assertIn("nested/root_only.txt", paths)
+
+        md = format_markdown(res)
+        self.assertIn("````markdown", md)
+
+        with self.assertRaises(ValueError):
+            pack_directory(self.root, max_tokens=0)
+        with self.assertRaises(ValueError):
+            pack_directory(self.root, max_file_bytes=-10)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,50 +4,67 @@ from __future__ import annotations
 
 import fnmatch
 import math
+import os
 import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
-from ctxslice.ignore import is_binary_bytes, is_ignored, load_gitignore_patterns
+from ctxslice.ignore import (
+    DEFAULT_IGNORE_DIRS,
+    IgnoreRule,
+    is_binary_bytes,
+    is_ignored,
+    load_gitignore_patterns,
+)
 from ctxslice.redact import redact_text
 
 TOKEN_CHUNK_RE = re.compile(r"[A-Za-z0-9_]+|[^\sA-Za-z0-9_]")
+BACKTICK_RUN_RE = re.compile(r"`+")
 
-LANG_BY_EXT = {
+LANG_BY_EXT: dict[str, str] = {
     ".py": "python", ".js": "javascript", ".ts": "typescript", ".tsx": "tsx", ".jsx": "jsx",
     ".json": "json", ".md": "markdown", ".yml": "yaml", ".yaml": "yaml", ".toml": "toml",
     ".sh": "bash", ".ps1": "powershell", ".html": "html", ".css": "css", ".rs": "rust",
     ".go": "go", ".cs": "csharp", ".cpp": "cpp", ".c": "c", ".sql": "sql",
 }
 
-PRESETS: dict[str, dict[str, object]] = {
-    "minimal": {
-        "include": [],
-        "exclude": ["tests/*", "test_*", "*.test.*", "*.spec.*"],
-        "max_tokens": 8000,
-    },
-    "review": {
-        "include": [],
-        "exclude": ["*.lock", "*.min.js", "*.min.css"],
-        "max_tokens": 24000,
-    },
-    "full": {
-        "include": [],
-        "exclude": [],
-        "max_tokens": 64000,
-    },
-    "python": {
-        "include": ["*.py", "pyproject.toml", "README.md"],
-        "exclude": [],
-        "max_tokens": 32000,
-    },
-    "web": {
-        "include": ["*.ts", "*.tsx", "*.js", "*.jsx", "*.html", "*.css", "package.json", "README.md"],
-        "exclude": ["*.min.js", "*.min.css"],
-        "max_tokens": 32000,
-    },
+
+@dataclass(frozen=True)
+class PresetConfig:
+    include: tuple[str, ...]
+    exclude: tuple[str, ...]
+    max_tokens: int
+
+
+PRESETS: dict[str, PresetConfig] = {
+    "minimal": PresetConfig(
+        include=(),
+        exclude=("tests/*", "test_*", "*.test.*", "*.spec.*"),
+        max_tokens=8000,
+    ),
+    "review": PresetConfig(
+        include=(),
+        exclude=("*.lock", "*.min.js", "*.min.css"),
+        max_tokens=24000,
+    ),
+    "full": PresetConfig(
+        include=(),
+        exclude=(),
+        max_tokens=64000,
+    ),
+    "python": PresetConfig(
+        include=("*.py", "pyproject.toml", "README.md"),
+        exclude=(),
+        max_tokens=32000,
+    ),
+    "web": PresetConfig(
+        include=("*.ts", "*.tsx", "*.js", "*.jsx", "*.html", "*.css", "package.json", "README.md"),
+        exclude=("*.min.js", "*.min.css"),
+        max_tokens=32000,
+    ),
 }
 
 
@@ -71,6 +88,7 @@ class PackResult:
     included: list[PackedFile] = field(default_factory=list)
     skipped_budget: list[tuple[str, int]] = field(default_factory=list)
     skipped_large: list[tuple[str, int]] = field(default_factory=list)
+    skipped_symlinks: list[str] = field(default_factory=list)
     total_tokens: int = 0
     total_redactions: int = 0
 
@@ -84,9 +102,15 @@ def estimate_tokens(text: str) -> int:
     return max(1, round((lexemes + char_est) / 2))
 
 
+def _safe_fence(content: str) -> str:
+    """Return a Markdown backtick fence guaranteed longer than any backtick run inside content."""
+    longest = max((len(m.group(0)) for m in BACKTICK_RUN_RE.finditer(content)), default=0)
+    return "`" * max(3, longest + 1)
+
+
 def build_tree(paths: list[str]) -> str:
     """Render a compact ASCII directory tree from sorted relative POSIX paths."""
-    tree: dict = {}
+    tree: dict[str, Any] = {}
     for p in paths:
         node = tree
         for part in p.split("/"):
@@ -94,7 +118,7 @@ def build_tree(paths: list[str]) -> str:
 
     lines: list[str] = []
 
-    def walk(node: dict, prefix: str = "") -> None:
+    def walk(node: dict[str, Any], prefix: str = "") -> None:
         items = sorted(node.items(), key=lambda kv: (len(kv[1]) == 0, kv[0].lower()))
         for idx, (name, children) in enumerate(items):
             is_last = idx == len(items) - 1
@@ -109,7 +133,7 @@ def build_tree(paths: list[str]) -> str:
 
 
 def _git_tracked_files(root: Path) -> list[Path] | None:
-    """Return list of git-tracked files under root, or None if not a git repo."""
+    """Return sorted list of git-tracked non-symlink files under root, or None if not a git repo."""
     try:
         proc = subprocess.run(
             ["git", "ls-files", "-z"],
@@ -121,6 +145,39 @@ def _git_tracked_files(root: Path) -> list[Path] | None:
         return None
     raw_items = [item for item in proc.stdout.decode("utf-8", errors="replace").split("\x00") if item]
     return sorted((root / rel) for rel in raw_items if (root / rel).is_file())
+
+
+def _walk_pruned(root_path: Path, rules: list[IgnoreRule], extra_excludes: list[str]) -> tuple[list[Path], list[str]]:
+    """Walk root_path with os.walk(followlinks=False), pruning ignored directories early."""
+    has_negation = any(r.negated for r in rules)
+    files: list[Path] = []
+    symlinks: list[str] = []
+
+    for dirpath, dirnames, filenames in os.walk(root_path, topdown=True, followlinks=False):
+        cur_dir = Path(dirpath)
+        kept_dirs: list[str] = []
+        for dname in sorted(dirnames):
+            full_dir = cur_dir / dname
+            rel_dir = full_dir.relative_to(root_path)
+            if full_dir.is_symlink():
+                symlinks.append(rel_dir.as_posix())
+                continue
+            if dname in DEFAULT_IGNORE_DIRS:
+                continue
+            if not has_negation and is_ignored(rel_dir, rules, extra_excludes, is_dir=True):
+                continue
+            kept_dirs.append(dname)
+        dirnames[:] = kept_dirs
+
+        for fname in sorted(filenames):
+            full_file = cur_dir / fname
+            rel_file = full_file.relative_to(root_path)
+            if full_file.is_symlink():
+                symlinks.append(rel_file.as_posix())
+                continue
+            files.append(full_file)
+
+    return files, symlinks
 
 
 def pack_directory(
@@ -137,6 +194,11 @@ def pack_directory(
     selected_rel_paths: set[str] | None = None,
 ) -> PackResult:
     """Collect text files under root, redact secrets, and enforce optional estimated token budget."""
+    if max_tokens is not None and max_tokens <= 0:
+        raise ValueError("max_tokens must be a positive integer.")
+    if max_file_bytes <= 0:
+        raise ValueError("max_file_bytes must be a positive integer.")
+
     root_path = Path(root).resolve()
     if not root_path.exists():
         raise FileNotFoundError(f"Path does not exist: {root_path}")
@@ -150,12 +212,13 @@ def pack_directory(
             raise ValueError(f"Unknown preset '{preset}'. Available: {', '.join(PRESETS)}")
         p_cfg = PRESETS[preset]
         if not includes:
-            includes = list(p_cfg["include"])  # type: ignore[arg-type]
-        extra_excludes = list(p_cfg["exclude"]) + extra_excludes  # type: ignore[arg-type]
+            includes = list(p_cfg.include)
+        extra_excludes = list(p_cfg.exclude) + extra_excludes
         if budget is None:
-            budget = int(p_cfg["max_tokens"])  # type: ignore[arg-type]
+            budget = p_cfg.max_tokens
 
-    patterns = load_gitignore_patterns(root_path) if use_gitignore else []
+    rules = load_gitignore_patterns(root_path) if use_gitignore else []
+    result = PackResult(root=str(root_path))
 
     candidates: list[Path] = []
     if root_path.is_file():
@@ -163,25 +226,29 @@ def pack_directory(
         base_dir = root_path.parent
     else:
         base_dir = root_path
-        raw_files = _git_tracked_files(root_path) if git_tracked_only else None
-        if raw_files is None:
-            if git_tracked_only:
+        if git_tracked_only:
+            raw_files = _git_tracked_files(root_path)
+            if raw_files is None:
                 raise ValueError(f"'{root_path}' is not a git repository (required for --git-tracked).")
-            raw_files = sorted(p for p in root_path.rglob("*") if p.is_file())
+            symlinks: list[str] = []
+        else:
+            raw_files, symlinks = _walk_pruned(root_path, rules, extra_excludes)
+            result.skipped_symlinks.extend(symlinks)
 
         for path in raw_files:
+            if path.is_symlink():
+                result.skipped_symlinks.append(path.relative_to(base_dir).as_posix())
+                continue
             rel = path.relative_to(base_dir)
             posix = rel.as_posix()
             if selected_rel_paths is not None and posix not in selected_rel_paths:
                 continue
-            if is_ignored(rel, patterns, extra_excludes):
+            if is_ignored(rel, rules, extra_excludes, is_dir=False):
                 continue
             if includes:
                 if not any(fnmatch.fnmatch(posix, g) or fnmatch.fnmatch(rel.name, g) for g in includes):
                     continue
             candidates.append(path)
-
-    result = PackResult(root=str(root_path))
 
     for file_path in candidates:
         rel_str = file_path.relative_to(base_dir).as_posix()
@@ -241,10 +308,11 @@ def format_markdown(result: PackResult) -> str:
 
     for f in result.included:
         lang = LANG_BY_EXT.get(Path(f.rel_path).suffix.lower(), "")
+        fence = _safe_fence(f.content)
         parts.append(f"## `{f.rel_path}` (~{f.estimated_tokens} est. tokens)")
-        parts.append(f"```{lang}")
+        parts.append(f"{fence}{lang}")
         parts.append(f.content.rstrip("\n"))
-        parts.append("```")
+        parts.append(fence)
         parts.append("")
 
     if result.skipped_budget:
