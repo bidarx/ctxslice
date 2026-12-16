@@ -1,4 +1,12 @@
-# Changelog
+﻿# Changelog
+
+## [0.2.1] - 2026-12-16
+### Fixed
+- Replaced glob with pruned os.walk(..., followlinks=False) to skip 
+ode_modules/.git early and prevent symlink escapes.
+- Added .gitignore !negation and root-anchored /path rule support.
+- Added dynamic Markdown backtick fence escaping for .md files containing code blocks.
+- Configured uff, mypy --strict, and optional [dev] dependencies (zero runtime dependencies preserved).
 
 ## [0.2.0] - 2026-12-14
 ### Added
