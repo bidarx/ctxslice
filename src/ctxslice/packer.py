@@ -6,11 +6,12 @@ import fnmatch
 import math
 import os
 import re
+import stat
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from xml.sax.saxutils import escape as xml_escape
+from xml.etree import ElementTree as ET
 
 from ctxslice.ignore import (
     DEFAULT_IGNORE_DIRS,
@@ -144,7 +145,26 @@ def _git_tracked_files(root: Path) -> list[Path] | None:
     except (OSError, subprocess.CalledProcessError):
         return None
     raw_items = [item for item in proc.stdout.decode("utf-8", errors="replace").split("\x00") if item]
-    return sorted((root / rel) for rel in raw_items if (root / rel).is_file())
+    return sorted(root / rel for rel in raw_items)
+
+
+def _is_link(path: Path) -> bool:
+    # On Windows, os.walk can descend into directory junctions even with followlinks=False.
+    if os.name != "nt":
+        return path.is_symlink()
+    try:
+        return bool(path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    except OSError:
+        return True
+
+
+def _has_link_component(path: Path, base_dir: Path) -> bool:
+    current = base_dir
+    for part in path.relative_to(base_dir).parts:
+        current /= part
+        if _is_link(current):
+            return True
+    return False
 
 
 def _walk_pruned(root_path: Path, rules: list[IgnoreRule], extra_excludes: list[str]) -> tuple[list[Path], list[str]]:
@@ -159,7 +179,7 @@ def _walk_pruned(root_path: Path, rules: list[IgnoreRule], extra_excludes: list[
         for dname in sorted(dirnames):
             full_dir = cur_dir / dname
             rel_dir = full_dir.relative_to(root_path)
-            if full_dir.is_symlink():
+            if _is_link(full_dir):
                 symlinks.append(rel_dir.as_posix())
                 continue
             if dname in DEFAULT_IGNORE_DIRS:
@@ -172,7 +192,7 @@ def _walk_pruned(root_path: Path, rules: list[IgnoreRule], extra_excludes: list[
         for fname in sorted(filenames):
             full_file = cur_dir / fname
             rel_file = full_file.relative_to(root_path)
-            if full_file.is_symlink():
+            if _is_link(full_file):
                 symlinks.append(rel_file.as_posix())
                 continue
             files.append(full_file)
@@ -236,8 +256,10 @@ def pack_directory(
             result.skipped_symlinks.extend(symlinks)
 
         for path in raw_files:
-            if path.is_symlink():
+            if git_tracked_only and _has_link_component(path, base_dir):
                 result.skipped_symlinks.append(path.relative_to(base_dir).as_posix())
+                continue
+            if git_tracked_only and not path.is_file():
                 continue
             rel = path.relative_to(base_dir)
             posix = rel.as_posix()
@@ -330,15 +352,23 @@ def format_markdown(result: PackResult) -> str:
     return "\n".join(parts)
 
 
+# XML 1.0 cannot represent these characters, even as numeric references.
+_INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _xml_text(value: str) -> str:
+    return _INVALID_XML.sub("\ufffd", value)
+
+
 def format_xml(result: PackResult) -> str:
-    lines = [
-        f'<context_bundle root="{xml_escape(Path(result.root).name)}" '
-        f'files="{len(result.included)}" estimated_tokens="{result.total_tokens}" '
-        f'redactions="{result.total_redactions}">'
-    ]
-    for f in result.included:
-        lines.append(f'  <file path="{xml_escape(f.rel_path)}" estimated_tokens="{f.estimated_tokens}">')
-        lines.append(xml_escape(f.content))
-        lines.append("  </file>")
-    lines.append("</context_bundle>")
-    return "\n".join(lines) + "\n"
+    root = ET.Element(
+        "context_bundle",
+        root=_xml_text(Path(result.root).name),
+        files=str(len(result.included)),
+        estimated_tokens=str(result.total_tokens),
+        redactions=str(result.total_redactions),
+    )
+    for item in result.included:
+        node = ET.SubElement(root, "file", path=_xml_text(item.rel_path), estimated_tokens=str(item.estimated_tokens))
+        node.text = _xml_text(item.content)
+    return ET.tostring(root, encoding="unicode", short_empty_elements=False) + "\n"

@@ -141,7 +141,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{result.total_redactions} redactions)"
         )
     else:
-        print(rendered)
+        if args.format == "xml" and hasattr(sys.stdout, "buffer"):
+            sys.stdout.buffer.write(rendered.encode("utf-8"))
+        else:
+            print(rendered)
 
     if args.copy:
         if copy_to_clipboard(rendered):

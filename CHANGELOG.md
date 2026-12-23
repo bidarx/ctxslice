@@ -1,12 +1,16 @@
 # Changelog
 
+## [0.2.2] - Unreleased
+
+- Skip linked directories, including Windows junctions and linked parents of tracked files.
+- Escape XML attributes, preserve file text without added line breaks and replace characters forbidden by XML 1.0. Write UTF-8 XML to pipes on Windows.
+
 ## [0.2.1] - 2026-12-16
 ### Fixed
-- Replaced glob with pruned os.walk(..., followlinks=False) to skip 
-ode_modules/.git early and prevent symlink escapes.
+- Replaced rglob with pruned os.walk(..., followlinks=False) to skip node_modules/.git early and prevent symlink escapes.
 - Added .gitignore !negation and root-anchored /path rule support.
 - Added dynamic Markdown backtick fence escaping for .md files containing code blocks.
-- Configured uff, mypy --strict, and optional [dev] dependencies (zero runtime dependencies preserved).
+- Configured ruff, mypy --strict, and optional [dev] dependencies (zero runtime dependencies preserved).
 
 ## [0.2.0] - 2026-12-14
 ### Added

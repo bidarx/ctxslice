@@ -20,6 +20,22 @@
 
 > **Note on Token Estimates:** Token counts shown by `ctxslice` are fast heuristic approximations (not exact model-specific BPE counts) designed to keep bundles within approximate context budgets without heavy tokenizer dependencies.
 
+## Installation
+
+Use Python 3.10 or later in an activated virtual environment.
+
+    git clone https://github.com/bidarx/ctxslice.git
+    cd ctxslice
+    python -m pip install .
+    ctxslice --version
+
+From a Git checkout, create a review bundle and verify that it parses.
+
+    ctxslice . --git-tracked --preset review --format xml -o review.xml
+    python -c "import xml.etree.ElementTree as ET; print(ET.parse('review.xml').getroot().attrib)"
+
+XML output replaces unsupported control characters with U+FFFD. Directory traversal skips symbolic links and Windows reparse points, including junctions and some cloud placeholders. Inspect the bundle before sharing. Automatic redaction can miss secrets.
+
 ## Features
 
 - **Context Presets (`--preset`)**: `minimal` (~8k est. tokens), `review` (~24k), `full` (~64k), `python`, and `web`.
@@ -32,7 +48,6 @@
 ## Quick Start
 
 ```bash
-pip install .
 ctxslice . --preset review --git-tracked --copy
 ctxslice . --tree-only
 ctxslice . --format xml -o context.xml
